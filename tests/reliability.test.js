@@ -74,8 +74,11 @@ test('classifies verified, inferred, unverified, and conflicted requirements sep
 
   assert.equal(result.contradictions.length, 1);
   assert.equal(result.confirmed[0].reliability, 'verified');
-  assert.equal(result.confirmed[1].reliability, 'conflicted');
-  assert.equal(result.inferred[0].reliability, 'inferred');
+const conflictedItem = result.unclear.find(
+  (u) => u.text === 'Launch ASAP'
+);
+assert.ok(conflictedItem);
+assert.equal(conflictedItem.reliability, 'conflicted');  assert.equal(result.inferred[0].reliability, 'inferred');
 
   const unverifiedItem = result.unclear.find((u) => u.text === 'Customer loyalty app');
   assert.ok(unverifiedItem);
@@ -98,8 +101,8 @@ test('retains original conflicting statements and quotes when evaluating reliabi
     inferred: [],
     contradictions,
   });
-  assert.equal(evaluated.confirmed[0].reliability, 'conflicted');
-  assert.equal(evaluated.reliabilitySummary.conflicted, 1);
+assert.equal(evaluated.confirmed.length, 0);
+assert.equal(evaluated.unclear[0].reliability, 'conflicted');  assert.equal(evaluated.reliabilitySummary.conflicted, 1);
   assert.ok(source.includes(statementA.quote));
   assert.ok(source.includes(statementB.quote));
 });

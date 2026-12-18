@@ -1,4 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  buildClarificationResponsesText,
+  countAnsweredQuestions,
+  getAnswerStatus,
+  PRIORITY_ORDER,
+  YES_NO_OPTIONS,
+} from './lib/clarifications.js';
+import type {
+  ContradictionItem,
+  ContradictionResolutionStatus,
+  ReliabilityLevel,
+  ReliabilitySummary,
+} from './lib/reliability.js';
+import { gsap } from 'gsap';
+import Lenis from 'lenis';
+import NET from 'vanta/dist/vanta.net.min';
+import * as THREE from 'three';
 import {
   AlertCircle, ArrowDownRight, ArrowRight, Check, CheckCheck, CheckCircle2,
   ChevronDown, CircleHelp, ClipboardCheck, Copy, FileCheck2, FileText,
@@ -7,14 +24,20 @@ import {
 } from 'lucide-react';
 
 type Priority = 'estimate' | 'build' | 'later';
-type Requirement = { id: string; text: string; quote: string; sourceVerified: boolean; reason?: string; question?: string };
-type MissingItem = { id: string; field: string; whyItMatters: string; question: string; priority: Priority };
-type VagueTerm = { id: string; term: string; quote: string; why: string; question: string; sourceVerified: boolean };
-type Question = { id: string; question: string; priority: Priority; reason: string };
+type Requirement = { id: string; text: string; quote: string; sourceVerified: boolean; reason?: string; question?: string; priority?: Priority; priorityReason?: string; reliability?: ReliabilityLevel };
+type MissingItem = { id: string; field: string; whyItMatters: string; question: string; priority: Priority; priorityReason?: string };
+type VagueTerm = { id: string; term: string; quote: string; why: string; question: string; sourceVerified: boolean; priority?: Priority; priorityReason?: string };
+type AnswerType = 'yes_no' | 'choice' | 'short_text';
+type Question = { id: string; question: string; priority: Priority; reason: string; answerType?: AnswerType; options?: string[] };
+type InferredItem = { id: string; text: string; basis: string; reliability?: ReliabilityLevel };
+type RecommendedItem = { id: string; text: string; reason: string };
 type Brief = Record<string, string>;
 type Analysis = {
   summary: string; confirmed: Requirement[]; unclear: Requirement[]; missing: MissingItem[];
-  vagueTerms: VagueTerm[]; brief: Brief; deliverables: string[]; clientQuestions: Question[]; evidenceNote: string;
+  vagueTerms: VagueTerm[]; inferred?: InferredItem[]; recommended?: RecommendedItem[];
+  contradictions?: ContradictionItem[]; reliabilitySummary?: ReliabilitySummary;
+  brief: Brief; deliverables: string[]; suggestedAcceptanceCriteria?: string[];
+  clientQuestions: Question[]; evidenceNote: string;
 };
 
 const SAMPLE = 'I need a modern website for my bakery. Please make it look premium and launch ASAP. Add a menu and contact page. I will send you some pictures later.';
@@ -31,9 +54,22 @@ const BRIEF_FIELDS: { key: string; label: string; hint: string }[] = [
   { key: 'deliverables', label: 'Deliverables', hint: 'What will be handed over?' },
 ];
 
-const priorityLabel: Record<Priority, string> = { estimate: 'Blocks estimate', build: 'Blocks build', later: 'Can wait' };
+const priorityLabel: Record<Priority, string> = { estimate: 'Blocks estimate', build: 'Blocks build', later: 'Can safely wait' };
+const reliabilityLabel: Record<ReliabilityLevel, string> = {
+  verified: 'Verified',
+  inferred: 'Inferred',
+  unverified: 'Unverified',
+  conflicted: 'Conflicted',
+};
+const resolutionOptions: { value: ContradictionResolutionStatus; label: string }[] = [
+  { value: 'open', label: 'Open' },
+  { value: 'clarification_received', label: 'Client clarification received' },
+  { value: 'resolved', label: 'Resolved' },
+];
 
 function App() {
+  const appRef = useRef<HTMLDivElement | null>(null);
+  const heroVantaRef = useRef<HTMLDivElement | null>(null);
   const [request, setRequest] = useState('');
   const [original, setOriginal] = useState('');
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
@@ -41,11 +77,68 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [checked, setChecked] = useState<Record<number, boolean>>({});
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [contradictionResolutions, setContradictionResolutions] = useState<Record<string, { status: ContradictionResolutionStatus; note: string }>>({});
   const [copied, setCopied] = useState('');
   const [showOriginal, setShowOriginal] = useState(true);
 
   const verifiedCount = analysis?.confirmed.length ?? 0;
   const completedCount = useMemo(() => Object.values(checked).filter(Boolean).length, [checked]);
+  const clarificationSummary = useMemo(
+    () => countAnsweredQuestions(analysis?.clientQuestions ?? [], answers),
+    [analysis?.clientQuestions, answers]
+  );
+
+  // Smooth scrolling, subtle entrance motion, and a restrained animated hero background.
+  useEffect(() => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) return;
+
+    const lenis = new Lenis({ smoothWheel: true, autoRaf: true });
+    const context = gsap.context(() => {
+      gsap.from('.hero-copy > *', {
+        opacity: 0, y: 18, duration: 0.75, stagger: 0.12, ease: 'power2.out',
+        clearProps: 'all',
+      });
+      gsap.from('.hero-art .art-card, .hero-art .art-arrow', {
+        opacity: 0, y: 16, scale: 0.97, duration: 0.8, stagger: 0.14,
+        delay: 0.25, ease: 'power3.out', clearProps: 'all',
+      });
+      gsap.from('.workspace .section-heading, .workspace .input-card', {
+        opacity: 0, y: 22, duration: 0.7, stagger: 0.16, delay: 0.2,
+        ease: 'power2.out', clearProps: 'all',
+      });
+    }, appRef);
+
+    let vantaEffect: { destroy: () => void } | null = null;
+    if (heroVantaRef.current) {
+      try {
+        vantaEffect = NET({
+          el: heroVantaRef.current,
+          THREE,
+          color: 0x38dcff,
+          backgroundColor: 0x0b1420,
+          points: 7,
+          maxDistance: 19,
+          spacing: 18,
+          showDots: true,
+          mouseControls: true,
+          touchControls: true,
+          gyroControls: false,
+          minHeight: 200,
+          minWidth: 200,
+        });
+      } catch (error) {
+        console.warn('Vanta background could not be initialized:', error);
+      }
+    }
+
+    return () => {
+      context.revert();
+      lenis.destroy();
+      vantaEffect?.destroy();
+    };
+  }, []);
 
   async function analyse() {
     setError('');
@@ -56,6 +149,8 @@ function App() {
     setAnalysis(null);
     setOriginal(request.trim());
     setChecked({});
+    setAnswers({});
+    setContradictionResolutions({});
     try {
       const response = await fetch('/api/analyze', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: request.trim() }),
@@ -75,6 +170,28 @@ function App() {
     setAnalysis((current) => current ? { ...current, brief: { ...current.brief, [key]: value } } : current);
   }
 
+  function setAnswer(id: string, value: string) {
+    setAnswers((current) => ({ ...current, [id]: value }));
+  }
+
+  function toggleOptionAnswer(id: string, option: string) {
+    setAnswers((current) => ({ ...current, [id]: current[id] === option ? '' : option }));
+  }
+
+  function setContradictionStatus(id: string, status: ContradictionResolutionStatus) {
+    setContradictionResolutions((current) => ({
+      ...current,
+      [id]: { status, note: current[id]?.note ?? '' },
+    }));
+  }
+
+  function setContradictionNote(id: string, note: string) {
+    setContradictionResolutions((current) => ({
+      ...current,
+      [id]: { status: current[id]?.status ?? 'open', note },
+    }));
+  }
+
   async function copyText(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -88,19 +205,44 @@ function App() {
   const questionsByPriority = (priority: Priority) => (analysis?.clientQuestions ?? []).filter((q) => q.priority === priority);
   const briefText = analysis ? BRIEF_FIELDS.map((field) => `${field.label}\n${analysis.brief[field.key] || 'To be confirmed'}`).join('\n\n') : '';
   const questionsText = analysis ? analysis.clientQuestions.map((item) => `[${priorityLabel[item.priority]}] ${item.question}\n${item.reason}`).join('\n\n') : '';
+  const responsesText = analysis ? buildClarificationResponsesText(analysis.clientQuestions, answers, priorityLabel) : '';
   const fullReceiptText = analysis ? [
     'BRIEFREADY — THE SCOPE RECEIPT', `Original request: ${original}`, '', 'CONFIRMED',
-    ...analysis.confirmed.map((x) => `- ${x.text} [Source: "${x.quote}"]`), '', 'UNCLEAR',
-    ...analysis.unclear.map((x) => `- ${x.text} [Source: "${x.quote}"] ${x.reason}`), '', 'MISSING',
-    ...analysis.missing.map((x) => `- ${x.field} (${priorityLabel[x.priority]}): ${x.question}`), '', briefText, '', 'CLIENT QUESTIONS', questionsText,
+    ...analysis.confirmed.map((x) => `- ${x.text} [${reliabilityLabel[x.reliability ?? 'verified']}] [Source: "${x.quote}"]`),
+    ...(analysis.contradictions?.length ? [
+      '', 'CONTRADICTIONS',
+      ...analysis.contradictions.map((c) => {
+        const res = contradictionResolutions[c.id];
+        const statusText = resolutionOptions.find((o) => o.value === (res?.status ?? 'open'))?.label ?? 'Open';
+        const statements = [
+          c.statementA.quote,
+          c.statementB.quote,
+          ...(c.additionalStatements ?? []).map((statement) => statement.quote),
+        ];
+        return `- ${c.title} (${c.severity.toUpperCase()}, ${statusText}): ${statements.map((quote) => `"${quote}"`).join(' vs ')}${res?.note?.trim() ? ` | Clarification: ${res.note.trim()}` : ''}`;
+      }),
+    ] : []),
+    '', 'UNCLEAR',
+    ...analysis.unclear.map((x) => `- ${x.text} (${priorityLabel[x.priority ?? 'build']}) [Source: "${x.quote}"] ${x.reason}${x.priorityReason ? ` Triage: ${x.priorityReason}` : ''}`), '', 'MISSING',
+    ...analysis.missing.map((x) => `- ${x.field} (${priorityLabel[x.priority]}): ${x.question}${x.priorityReason ? ` (${x.priorityReason})` : ''}`), '', briefText,
+'',
+'CLIENT-APPROVED DEFINITION OF DONE',
+analysis.brief.acceptanceCriteria || 'To be confirmed',
+...(analysis.suggestedAcceptanceCriteria?.length
+  ? [
+      '',
+      'PROPOSED DEFINITION OF DONE (REQUIRES CLIENT APPROVAL)',
+      ...analysis.suggestedAcceptanceCriteria.map((x) => `- ${x}`),
+    ]
+  : []),    '', 'CLIENT QUESTIONS', questionsText,
   ].join('\n') : '';
 
   function reset() {
-    setAnalysis(null); setOriginal(''); setError(''); setCopied(''); setChecked({}); setRequest(''); setActiveTab('requirements');
+    setAnalysis(null); setOriginal(''); setError(''); setCopied(''); setChecked({}); setAnswers({}); setContradictionResolutions({}); setRequest(''); setActiveTab('requirements');
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" ref={appRef}>
       <header className="topbar">
         <a className="brand" href="#top" aria-label="BriefReady home">
           <span className="brand-mark"><FileCheck2 size={19} strokeWidth={2.4}/></span>
@@ -116,6 +258,7 @@ function App() {
 
       <main id="top" className="main-wrap">
         <section className="hero">
+          <div className="hero-vanta" ref={heroVantaRef} aria-hidden="true" />
           <div className="hero-copy">
             <div className="eyebrow"><span className="eyebrow-dot"/> CLARITY BEFORE COMMITMENT</div>
             <h1>Make the scope<br/> <span>mean something.</span></h1>
@@ -184,20 +327,110 @@ function App() {
                 {activeTab === 'requirements' && <div className="tab-content">
                   <div className="list-section">
                     <div className="list-heading"><span className="status-icon status-green"><CheckCircle2 size={16}/></span><div><h3>Confirmed</h3><p>Explicitly stated in the original request</p></div><b>{analysis.confirmed.length}</b></div>
-                    {analysis.confirmed.length === 0 ? <EmptyState text="No requirements could be confidently confirmed from this message."/> : analysis.confirmed.map((item) => <div className="requirement-item" key={item.id}><div className="requirement-body"><b>{item.text}</b><div className="quote-box"><span>“{item.quote}”</span><em><Check size={12}/> Evidence found</em></div></div></div>)}
+                    {analysis.confirmed.length === 0 ? <EmptyState text="No requirements could be confidently confirmed from this message."/> : analysis.confirmed.map((item) => <div className="requirement-item" key={item.id}><div className="requirement-body"><div className="triage-head"><b>{item.text}</b><ReliabilityBadge level={item.reliability ?? (item.sourceVerified ? 'verified' : 'unverified')}/></div><div className="quote-box"><span>“{item.quote}”</span><em><Check size={12}/> Evidence found</em></div></div></div>)}
+                  </div>
+                  <div className="list-section">
+                    <div className="list-heading"><span className="status-icon status-red"><AlertCircle size={16}/></span><div><h3>Contradictions</h3><p>Conflicting statements found in the source request</p></div><b>{analysis.contradictions?.length ?? 0}</b></div>
+                    {(analysis.contradictions?.length ?? 0) === 0 ? (
+                      <EmptyState text="No conflicting statements were detected in the source request."/>
+                    ) : (
+                      analysis.contradictions?.map((item) => {
+                        const res = contradictionResolutions[item.id] ?? { status: 'open' as ContradictionResolutionStatus, note: '' };
+                        return (
+                          <div className="requirement-item contradiction-card" key={item.id}>
+                            <div className="requirement-body">
+                              <div className="triage-head">
+                                <b>{item.title}</b>
+                                <div className="clarification-badges">
+                                  <span className={`priority-pill severity-${item.severity}`}>{item.severity} severity</span>
+                                  <ReliabilityBadge level="conflicted"/>
+                                </div>
+                              </div>
+                              <div className="contradiction-pair">
+                                <div className="quote-box">
+                                  <span>“{item.statementA.quote}”</span>
+                                  <em>Statement A</em>
+                                </div>
+                                <div className="quote-box">
+                                  <span>“{item.statementB.quote}”</span>
+                                  <em>Statement B</em>
+                                </div>
+                                {item.additionalStatements?.map((statement, index) => (
+                                  <div className="quote-box" key={`${item.id}-additional-${index}`}>
+                                    <span>“{statement.quote}”</span>
+                                    <em>Additional statement {index + 1}</em>
+                                  </div>
+                                ))}
+                              </div>
+                              <p className="item-explainer">{item.explanation}</p>
+                              <div className="suggested-question"><MessageCircleQuestion size={14}/><span>{item.question}</span></div>
+                              <div className="contradiction-resolution">
+                                <div className="answer-options" role="group" aria-label={`Resolution status for ${item.title}`}>
+                                  {resolutionOptions.map((option) => (
+                                    <button
+                                      key={option.value}
+                                      type="button"
+                                      className={`answer-chip ${res.status === option.value ? 'is-selected' : ''}`}
+                                      onClick={() => setContradictionStatus(item.id, option.value)}
+                                      aria-pressed={res.status === option.value}
+                                    >
+                                      {option.label}
+                                    </button>
+                                  ))}
+                                </div>
+                                <input
+                                  type="text"
+                                  className="answer-input"
+                                  value={res.note}
+                                  onChange={(e) => setContradictionNote(item.id, e.target.value)}
+                                  placeholder="Record client clarification or resolution notes..."
+                                  aria-label={`Clarification note for ${item.title}`}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                   <div className="list-section">
                     <div className="list-heading"><span className="status-icon status-amber"><CircleHelp size={16}/></span><div><h3>Unclear</h3><p>Something was mentioned, but its meaning is open</p></div><b>{analysis.unclear.length}</b></div>
-                    {analysis.unclear.length === 0 ? <EmptyState text="No ambiguous requirements were identified."/> : analysis.unclear.map((item) => <div className="requirement-item" key={item.id}><div className="requirement-body"><b>{item.text}</b>{item.quote && <div className="quote-box"><span>“{item.quote}”</span>{item.sourceVerified ? <em><Check size={12}/> Evidence found</em> : <em className="evidence-warning"><AlertCircle size={12}/> Quote not verified</em>}</div>}<p className="item-explainer">{item.reason}</p><div className="suggested-question"><MessageCircleQuestion size={14}/><span>{item.question}</span></div></div></div>)}
+                    {analysis.unclear.length === 0 ? <EmptyState text="No ambiguous requirements were identified."/> : analysis.unclear.map((item) => <div className="requirement-item" key={item.id}><div className="requirement-body"><div className="triage-head"><b>{item.text}</b><div className="clarification-badges"><ReliabilityBadge level={item.reliability ?? 'unverified'}/><PriorityPill priority={item.priority ?? 'build'}/></div></div>{item.quote && <div className="quote-box"><span>“{item.quote}”</span>{item.sourceVerified ? <em><Check size={12}/> Evidence found</em> : <em className="evidence-warning"><AlertCircle size={12}/> Quote not verified</em>}</div>}<p className="item-explainer">{item.reason}</p>{item.priorityReason && <p className="triage-reason"><strong>Triage:</strong> {item.priorityReason}</p>}<div className="suggested-question"><MessageCircleQuestion size={14}/><span>{item.question}</span></div></div></div>)}
                   </div>
                   <div className="list-section">
                     <div className="list-heading"><span className="status-icon status-red"><Flag size={15}/></span><div><h3>Missing</h3><p>Important decisions not present in the request</p></div><b>{analysis.missing.length}</b></div>
-                    {analysis.missing.length === 0 ? <EmptyState text="No additional missing decisions were identified."/> : <div className="missing-grid">{analysis.missing.map((item) => <div className="missing-item" key={item.id}><div className="missing-head"><b>{item.field}</b><PriorityPill priority={item.priority}/></div><p>{item.whyItMatters}</p><div className="suggested-question"><MessageCircleQuestion size={14}/><span>{item.question}</span></div></div>)}</div>}
+                    {analysis.missing.length === 0 ? <EmptyState text="No additional missing decisions were identified."/> : <div className="missing-grid">{analysis.missing.map((item) => <div className="missing-item" key={item.id}><div className="missing-head"><b>{item.field}</b><PriorityPill priority={item.priority}/></div><p>{item.whyItMatters}</p>{item.priorityReason && item.priorityReason !== item.whyItMatters && <p className="triage-reason"><strong>Triage:</strong> {item.priorityReason}</p>}<div className="suggested-question"><MessageCircleQuestion size={14}/><span>{item.question}</span></div></div>)}</div>}
                   </div>
                   <div className="list-section">
                     <div className="list-heading"><span className="status-icon status-purple"><WandSparkles size={15}/></span><div><h3>Vague wording</h3><p>Terms that could mean different things</p></div><b>{analysis.vagueTerms.length}</b></div>
-                    {analysis.vagueTerms.length === 0 ? <EmptyState text="No contextually vague terms were flagged."/> : analysis.vagueTerms.map((item) => <div className="vague-item" key={item.id}><div><b className="vague-word">{item.term}</b><span className="vague-quote">“{item.quote}”</span></div><p>{item.why}</p><div className="suggested-question"><MessageCircleQuestion size={14}/><span>{item.question}</span></div></div>)}
+                    {analysis.vagueTerms.length === 0 ? <EmptyState text="No contextually vague terms were flagged."/> : analysis.vagueTerms.map((item) => <div className="vague-item" key={item.id}><div className="triage-head"><div className="vague-title"><b className="vague-word">{item.term}</b><span className="vague-quote">“{item.quote}”</span></div><PriorityPill priority={item.priority ?? 'build'}/></div><p>{item.why}</p>{item.priorityReason && <p className="triage-reason"><strong>Triage:</strong> {item.priorityReason}</p>}<div className="suggested-question"><MessageCircleQuestion size={14}/><span>{item.question}</span></div></div>)}
                   </div>
+                  {(analysis.inferred?.length ?? 0) > 0 && (
+                    <div className="list-section">
+                      <div className="list-heading"><span className="status-icon status-amber"><CircleHelp size={16}/></span><div><h3>Inferred / Assumed</h3><p>Reasonable interpretations — not client-confirmed</p></div><b>{analysis.inferred?.length ?? 0}</b></div>
+                      {analysis.inferred?.map((item) => (
+                        <div className="requirement-item" key={item.id}>
+                          <div className="requirement-body">
+                            <div className="triage-head"><b>{item.text}</b><ReliabilityBadge level={item.reliability ?? 'inferred'}/></div>
+                            <p className="item-explainer">{item.basis}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {(analysis.recommended?.length ?? 0) > 0 && (
+                    <div className="list-section">
+                      <div className="list-heading"><span className="status-icon status-purple"><Sparkles size={15}/></span><div><h3>Recommended</h3><p>Developer suggestions — requires client approval</p></div><b>{analysis.recommended?.length ?? 0}</b></div>
+                      {analysis.recommended?.map((item) => (
+                        <div className="requirement-item" key={item.id}>
+                          <div className="requirement-body">
+                            <div className="triage-head"><b>{item.text}</b><span className="priority-pill priority-later">Recommended</span></div>
+                            <p className="item-explainer">{item.reason}</p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="quote-note"><ShieldCheck size={16}/><p>{analysis.evidenceNote}</p></div>
                 </div>}
 
@@ -205,11 +438,102 @@ function App() {
                   <div className="editable-intro"><div><span className="draft-label">EDITABLE DRAFT</span><h3>Project brief</h3><p>Change any field before sharing it with your client.</p></div><button className="small-copy" onClick={() => copyText(briefText, 'brief')}><Copy size={14}/>{copied === 'brief' ? 'Copied!' : 'Copy brief'}</button></div>
                   <div className="brief-fields">{BRIEF_FIELDS.map((field) => <label className="brief-field" key={field.key}><span>{field.label}</span><textarea rows={field.key === 'projectOverview' || field.key === 'features' ? 3 : 2} value={analysis.brief[field.key] || 'To be confirmed'} onChange={(e) => updateBrief(field.key, e.target.value)} aria-label={field.label}/><small>{field.hint}</small></label>)}</div>
                   <div className="deliverables-panel"><div className="deliverables-heading"><div><span className="draft-label">ACTION CHECKLIST</span><h3>Deliverables</h3></div><span className="check-progress">{completedCount}/{analysis.deliverables.length} complete</span></div>{analysis.deliverables.length === 0 ? <EmptyState text="No deliverables were explicitly identified. Add them after clarifying the scope."/> : analysis.deliverables.map((item, index) => <label className={`check-item ${checked[index] ? 'is-checked' : ''}`} key={`${index}-${item}`}><input type="checkbox" checked={Boolean(checked[index])} onChange={(e) => setChecked((state) => ({ ...state, [index]: e.target.checked }))}/><span className="custom-check"><Check size={12}/></span><span>{item}</span></label>)}</div>
+                  {(analysis.suggestedAcceptanceCriteria?.length ?? 0) > 0 && (
+                    <div className="deliverables-panel">
+                      <div className="deliverables-heading">
+                        <div>
+                          <span className="draft-label">PROPOSED · REQUIRES CLIENT APPROVAL</span>
+                          <h3>Suggested Definition of Done</h3>
+                        </div>
+                      </div>
+                      <ul className="suggested-criteria-list">
+                        {analysis.suggestedAcceptanceCriteria?.map((criterion, index) => (
+                          <li key={`${index}-${criterion}`}>{criterion}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>}
 
                 {activeTab === 'questions' && <div className="tab-content">
-                  <div className="editable-intro"><div><span className="draft-label">CLIENT-READY FOLLOW-UP</span><h3>Questions to resolve</h3><p>Prioritised so the important decisions come first.</p></div><button className="small-copy" onClick={() => copyText(questionsText, 'questions')}><Copy size={14}/>{copied === 'questions' ? 'Copied!' : 'Copy questions'}</button></div>
-                  {(['estimate', 'build', 'later'] as Priority[]).map((priority) => <div className="question-group" key={priority}><div className="question-group-head"><PriorityPill priority={priority}/><span>{priorityLabel[priority]}</span></div>{questionsByPriority(priority).length === 0 ? <p className="no-questions">No questions in this group.</p> : questionsByPriority(priority).map((item, index) => <div className="question-card" key={item.id}><span className="question-number">{String(index + 1).padStart(2, '0')}</span><div><b>{item.question}</b><p>{item.reason}</p></div></div>)}</div>)}
+                  <div className="editable-intro">
+                    <div>
+                      <span className="draft-label">CLIENT-READY FOLLOW-UP</span>
+                      <h3>Questions to resolve</h3>
+                      <p>{clarificationSummary.total === 0 ? 'No open questions to resolve.' : `${clarificationSummary.answered + clarificationSummary.undecided} of ${clarificationSummary.total} responded · ${clarificationSummary.unanswered} unanswered`}</p>
+                    </div>
+                    <div className="question-actions">
+                      <button className="small-copy" onClick={() => copyText(questionsText, 'questions')} disabled={analysis.clientQuestions.length === 0}><Copy size={14}/>{copied === 'questions' ? 'Copied!' : 'Copy questions'}</button>
+                      <button className="small-copy" onClick={() => copyText(responsesText, 'responses')} disabled={analysis.clientQuestions.length === 0}><ClipboardCheck size={14}/>{copied === 'responses' ? 'Copied!' : 'Copy responses'}</button>
+                    </div>
+                  </div>
+                  {analysis.clientQuestions.length === 0 ? (
+                    <EmptyState text="No clarification questions are needed for this request."/>
+                  ) : (
+                    PRIORITY_ORDER.map((priority) => (
+                      <div className="question-group" key={priority}>
+                        <div className="question-group-head">
+                          <PriorityPill priority={priority}/>
+                          <span>{questionsByPriority(priority).length} {questionsByPriority(priority).length === 1 ? 'question' : 'questions'}</span>
+                        </div>
+                        {questionsByPriority(priority).length === 0 ? (
+                          <p className="no-questions">No questions in this group.</p>
+                        ) : (
+                          questionsByPriority(priority).map((item, index) => {
+                            const value = answers[item.id] ?? '';
+                            const status = getAnswerStatus(value);
+                            const options = item.answerType === 'yes_no'
+                              ? [...YES_NO_OPTIONS]
+                              : item.answerType === 'choice' && Array.isArray(item.options) && item.options.length >= 2
+                                ? item.options
+                                : [];
+
+                            return (
+                              <div className={`question-card is-${status}`} key={item.id}>
+                                <span className="question-number">{String(index + 1).padStart(2, '0')}</span>
+                                <div className="question-body">
+                                  <div className="clarification-header">
+                                    <b>{item.question}</b>
+                                    <div className="clarification-badges">
+                                      <PriorityPill priority={item.priority}/>
+                                      <span className={`answer-status is-${status}`}>
+                                        {status === 'answered' ? 'Answered' : status === 'undecided' ? 'Not decided yet' : 'Unanswered'}
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <p>{item.reason}</p>
+                                  {options.length > 0 ? (
+                                    <div className="answer-options" role="group" aria-label={item.question}>
+                                      {options.map((option) => (
+                                        <button
+                                          key={option}
+                                          type="button"
+                                          className={`answer-chip ${value === option ? 'is-selected' : ''}`}
+                                          onClick={() => toggleOptionAnswer(item.id, option)}
+                                          aria-pressed={value === option}
+                                        >
+                                          {option}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <input
+                                      type="text"
+                                      className="answer-input"
+                                      value={value}
+                                      onChange={(e) => setAnswer(item.id, e.target.value)}
+                                      placeholder="Type your answer..."
+                                      aria-label={`Answer for ${item.question}`}
+                                    />
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    ))
+                  )}
                 </div>}
               </div>
             </div>
@@ -237,7 +561,11 @@ function App() {
 }
 
 function PriorityPill({ priority }: { priority: Priority }) {
-  return <span className={`priority-pill priority-${priority}`}>{priority === 'estimate' ? 'Estimate' : priority === 'build' ? 'Build' : 'Can wait'}</span>;
+  return <span className={`priority-pill priority-${priority}`}>{priorityLabel[priority]}</span>;
+}
+
+function ReliabilityBadge({ level }: { level: ReliabilityLevel }) {
+  return <span className={`priority-pill reliability-${level}`}>{reliabilityLabel[level]}</span>;
 }
 
 function EmptyState({ text }: { text: string }) {
@@ -245,3 +573,4 @@ function EmptyState({ text }: { text: string }) {
 }
 
 export default App;
+

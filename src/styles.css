@@ -675,7 +675,8 @@ a { color: inherit; }
 .vague-item:hover,
 .missing-item:hover { border-color: var(--line-strong); background: rgba(22, 38, 56, 0.9); }
 
-.requirement-body > b { font-size: 14px; font-weight: 600; line-height: 1.55; color: #e5eef7; }
+.requirement-body > b,
+.triage-head > b { font-size: 14px; font-weight: 600; line-height: 1.55; color: #e5eef7; }
 
 /* quotes read as evidence references */
 .quote-box {
@@ -749,7 +750,24 @@ a { color: inherit; }
 .priority-build { color: var(--coral); background: var(--bad-bg); border: 1px solid rgba(255, 140, 124, 0.3); }
 .priority-later { color: #a9c1cc; background: rgba(140, 175, 195, 0.1); border: 1px solid rgba(140, 175, 195, 0.25); }
 
-.vague-item > div:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.reliability-verified { color: var(--turq); background: rgba(127, 240, 224, 0.12); border: 1px solid rgba(127, 240, 224, 0.3); }
+.reliability-inferred { color: var(--amber); background: var(--warn-bg); border: 1px solid rgba(244, 191, 99, 0.3); }
+.reliability-unverified { color: #a9c1cc; background: rgba(140, 175, 195, 0.1); border: 1px solid rgba(140, 175, 195, 0.25); }
+.reliability-conflicted,
+.severity-high { color: var(--coral); background: var(--bad-bg); border: 1px solid rgba(255, 140, 124, 0.3); }
+.severity-medium { color: var(--amber); background: var(--warn-bg); border: 1px solid rgba(244, 191, 99, 0.3); }
+.severity-low { color: #a9c1cc; background: rgba(140, 175, 195, 0.1); border: 1px solid rgba(140, 175, 195, 0.25); }
+
+.contradiction-card { border-left: 2px solid var(--coral); }
+.contradiction-pair { display: grid; gap: 8px; margin-top: 8px; }
+.contradiction-pair .quote-box { margin-top: 0; border-left-color: var(--coral); }
+.contradiction-resolution { margin-top: 10px; }
+
+.vague-item > div:first-child,
+.triage-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.vague-title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.triage-reason { margin: 6px 0 8px; font-size: 12px; line-height: 1.55; color: #b7cad6; }
+.triage-reason strong { color: #dce8f0; font-weight: 600; }
 .vague-word { padding: 4px 9px; border-radius: 6px; font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--violet); background: var(--vio-bg); border: 1px solid rgba(185, 166, 255, 0.25); }
 .vague-quote { font-family: var(--font-mono); font-size: 12px; color: var(--text-dim); }
 
@@ -834,6 +852,7 @@ a { color: inherit; }
 .custom-check { width: 18px; height: 18px; flex: 0 0 auto; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid #4f7187; color: transparent; transition: background 0.2s ease, border-color 0.2s ease; }
 .check-item.is-checked { border-color: rgba(127, 240, 224, 0.3); background: rgba(127, 240, 224, 0.07); color: var(--text-faint); text-decoration: line-through; }
 .check-item.is-checked .custom-check { color: #05201c; background: var(--turq); border-color: var(--turq); box-shadow: 0 0 12px rgba(127, 240, 224, 0.4); }
+.suggested-criteria-list { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 7px; font-size: 13px; line-height: 1.55; color: #c9d9e6; }
 
 /* ---------- client questions ---------- */
 .question-group { margin: 22px 0 26px; }
@@ -858,6 +877,57 @@ a { color: inherit; }
 .question-card b { font-size: 14px; font-weight: 600; line-height: 1.5; color: #e5f0f8; }
 .question-card p { margin: 5px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-dim); }
 .no-questions { margin: 0; padding: 9px 13px; border-radius: 8px; background: rgba(255, 255, 255, 0.02); font-size: 12px; color: var(--text-faint); }
+
+.question-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.question-body { flex: 1 1 auto; min-width: 0; }
+.clarification-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.clarification-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.answer-status {
+  padding: 3px 8px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.answer-status.is-answered { color: var(--turq); background: rgba(127, 240, 224, 0.12); border: 1px solid rgba(127, 240, 224, 0.3); }
+.answer-status.is-undecided { color: var(--amber); background: var(--warn-bg); border: 1px solid rgba(244, 191, 99, 0.28); }
+.answer-status.is-unanswered { color: var(--text-dim); background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+
+.answer-options { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.answer-chip {
+  padding: 6px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--line-strong);
+  background: rgba(12, 22, 34, 0.85);
+  color: #cfe0eb;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+.answer-chip:hover { border-color: var(--cyan); color: #ffffff; }
+.answer-chip.is-selected {
+  border-color: var(--turq);
+  background: rgba(127, 240, 224, 0.14);
+  color: var(--turq);
+}
+.answer-input {
+  width: 100%;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(10, 19, 30, 0.9);
+  color: #e8f2f8;
+  font-size: 13px;
+  font-family: inherit;
+  transition: border-color 0.2s ease;
+}
+.answer-input::placeholder { color: var(--text-faint); }
+.answer-input:focus { outline: none; border-color: var(--cyan); }
 
 /* ---------- final actions ---------- */
 .final-actions {
@@ -1019,5 +1089,34 @@ a { color: inherit; }
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* ---------- Vanta hero background ---------- */
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.hero-vanta {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  opacity: 0.22;
+  pointer-events: none;
+  -webkit-mask-image: radial-gradient(ellipse 85% 90% at 55% 45%, #000 35%, transparent 100%);
+  mask-image: radial-gradient(ellipse 85% 90% at 55% 45%, #000 35%, transparent 100%);
+}
+
+.hero-copy,
+.hero-art {
+  position: relative;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-vanta {
+    display: none;
   }
 }

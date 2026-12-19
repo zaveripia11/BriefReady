@@ -412,15 +412,23 @@ if (/\b(showcase|display|feature)\b/i.test(source) &&
 }
 
 
-  // Pages: include only pages explicitly named in the source.
+// Pages: include all project pages explicitly named in the source.
 {
   const pages = [];
 
-  if (/\bmenu page\b/i.test(source)) {
-    pages.push('Menu page');
+  if (/\bhome\s*page\b|\bhomepage\b/i.test(source)) {
+    pages.push('Home page');
   }
 
-  if (/\bcontact page\b/i.test(source)) {
+  if (/\babout\s*us\s*page\b|\babout\s*us\b/i.test(source)) {
+    pages.push('About Us page');
+  }
+
+  if (/\bproduct\s*page\b|\bproducts\s*page\b/i.test(source)) {
+    pages.push('Product page');
+  }
+
+  if (/\bcontact\s*page\b/i.test(source)) {
     pages.push('Contact page');
   }
 
@@ -430,21 +438,27 @@ if (/\b(showcase|display|feature)\b/i.test(source) &&
 }
 
 // Deliverables: include only items explicitly mentioned in the source.
+// Deliverables: include explicitly mentioned project pages and outputs.
 {
   const deliverables = [];
 
-  if (/\bmenu page\b/i.test(source)) {
-    deliverables.push('Menu page');
+  if (/\bhome\s*page\b|\bhomepage\b/i.test(source)) {
+    deliverables.push('Home page');
   }
 
-  if (/\bcontact page\b/i.test(source)) {
+  if (/\babout\s*us\s*page\b|\babout\s*us\b/i.test(source)) {
+    deliverables.push('About Us page');
+  }
+
+  if (/\bproduct\s*page\b|\bproducts\s*page\b/i.test(source)) {
+    deliverables.push('Product page');
+  }
+
+  if (/\bcontact\s*page\b/i.test(source)) {
     deliverables.push('Contact page');
   }
 
-  if (/\b(showcase|display)\b/i.test(source) &&
-      /\b(cakes|bakery products)\b/i.test(source)) {
-    deliverables.push('Product showcase');
-  }  if (deliverables.length) {
+  if (deliverables.length) {
     result.deliverables = deliverables.join(', ');
   }
 }
@@ -646,25 +660,27 @@ unclear.push({
   let brief = Object.fromEntries(briefKeys.map((key) => [key, clean(briefSource[key], 'To be confirmed')]));
   const contradictions = detectContradictions(originalText);
   brief = populateBriefFromSource(brief, originalText, contradictions);
- const deliverables = asArray(raw.deliverables)
+const deliverables = asArray(raw.deliverables)
   .map((item) => clean(item))
   .filter(Boolean)
   .slice(0, 20);
 
-if (deliverables.length === 0) {
-  if (/\bmenu page\b/i.test(originalText)) {
-    deliverables.push('Menu page');
-  }
+// Add pages explicitly requested in the original client brief.
+const explicitPages = [
+  { pattern: /\bhome\s*page\b|\bhomepage\b/i, label: 'Home page' },
+  { pattern: /\babout\s*us\s*page\b|\babout\s*us\b/i, label: 'About Us page' },
+  { pattern: /\bproduct\s*page\b|\bproducts\s*page\b/i, label: 'Product page' },
+  { pattern: /\bcontact\s*page\b/i, label: 'Contact page' },
+];
 
-  if (/\bcontact page\b/i.test(originalText)) {
-    deliverables.push('Contact page');
+explicitPages.forEach(({ pattern, label }) => {
+  if (
+    pattern.test(originalText) &&
+    !deliverables.some((item) => item.toLowerCase() === label.toLowerCase())
+  ) {
+    deliverables.push(label);
   }
-
-  if (/\b(showcase|display)\b/i.test(originalText) &&
-      /\b(cakes|bakery products)\b/i.test(originalText)) {
-    deliverables.push('Product showcase');
-  }
-}
+});
   const rawInferred = asArray(raw.inferred).map((item, index) => ({
     id: makeId('inferred', index),
     text: clean(item?.text, 'Assumed requirement'),

@@ -7,7 +7,6 @@
 <p align="center">
   <a href="https://briefready-bice-mu.vercel.app/"><strong>Live application ↗</strong></a>
   &nbsp; · &nbsp;
-  <a href="https://github.com/zaveripia11/BriefReady"><strong>GitHub repository ↗</strong></a>
 </p>
 
 ---

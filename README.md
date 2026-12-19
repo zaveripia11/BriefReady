@@ -286,7 +286,6 @@ I used AI tools for development help, mainly code drafting and debugging. Google
 ## 13. Project links
 
 - **Live application:** https://briefready-bice-mu.vercel.app/
-- **GitHub repository:** https://github.com/zaveripia11/BriefReady
 
 ---
 
